@@ -299,7 +299,14 @@ export class VoiceWorld implements World {
     this.lastError = null
     this.clearTimer()
     if (this.data.learn) {
-      this.data.learn = { ...this.data.learn, nextId: 1, scenes: {}, last: {} }
+      // 只清候选缓冲：日桶、例句、封顶计数与去重指纹必须保留。
+      // start() 每次都会走这里，原实现把 scenes/last 整个清空，
+      // 导致自动学话学到的节奏统计活不过一次重启，口风卡永远渲染不出来。
+      const scenes: LearnState['scenes'] = {}
+      for (const [key, scene] of Object.entries(this.data.learn.scenes)) {
+        scenes[key] = { ...scene, candidates: [] }
+      }
+      this.data.learn = { ...this.data.learn, scenes }
     }
   }
 
@@ -456,6 +463,16 @@ export class VoiceWorld implements World {
     }
   }
 
+  /** 口风卡参考句（最多 3 句）：只在 showExamples 打开时进前缀，用于给弱 RP 模型做语气 few-shot。 */
+  private examplesLine(scene: string): string {
+    const key = scene.trim().slice(0, 20) || 'default'
+    const pack = this.data.scenes[key]
+    if (!pack?.samples.length) return ''
+    const picked = this.distillPack(pack).examples.filter((s) => s.trim().length >= 2).slice(0, 3)
+    if (!picked.length) return ''
+    return `参考句（只学语气和节奏，别照搬原句）：${picked.map((s) => `「${s}」`).join('')}`
+  }
+
   formatPack(scene = 'default', omitSceneName = false): string {
     const key = scene.trim().slice(0, 20) || 'default'
     const pack = this.data.scenes[key]
@@ -503,7 +520,9 @@ export class VoiceWorld implements World {
     const hasDefault = !!this.data.scenes.default?.samples.length
     const primary = hasDefault ? this.data.scenes.default! : scenes[0]!
     // C3 唯一逐字豁免：没有 default 样本而回退到首个场合时，不再渲染场合名。
-    return { 'voice.summary': this.formatPack(primary.scene, !hasDefault) }
+    const base = this.formatPack(primary.scene, !hasDefault)
+    const ex = this.cfg.showExamples ? this.examplesLine(primary.scene) : ''
+    return { 'voice.summary': ex ? `${base}\n${ex}` : base }
   }
 
   /**
@@ -513,7 +532,10 @@ export class VoiceWorld implements World {
    */
   envPromptVars(): Record<string, string> {
     try {
-      if (!this.cfg.learn.enabled) return this.legacyEnvPromptVars()
+      if (!this.cfg.learn.enabled) {
+        this.host?.log?.debug?.('人味：自动学话未开启，口风段回退旧渲染', { learnEnabled: false })
+        return this.legacyEnvPromptVars()
+      }
       const scenes = pipeList(this.cfg.promptScenes || 'default').map((s) => s.slice(0, 20))
       const opts = {
         halfLifeDays: Math.max(1, Math.min(365, this.cfg.learn.halfLifeDays)),
@@ -534,9 +556,27 @@ export class VoiceWorld implements World {
         if (learned) { lines.push(learned); continue }
         if (this.data.scenes[scene]?.samples.length) lines.push(this.formatPack(scene))
       }
-      if (!lines.length) return this.legacyEnvPromptVars()
+      if (this.cfg.showExamples) {
+        for (const scene of [...new Set(scenes.length ? scenes : ['default'])]) {
+          const ex = this.examplesLine(scene)
+          if (ex) lines.push(ex)
+        }
+      }
+      if (!lines.length) {
+        this.host?.log?.debug?.('人味：口风段没有可渲染内容，回退旧渲染', {
+          scenes,
+          learnScenes: Object.keys(this.data.learn?.scenes ?? {}),
+          minMessages: opts.minMessages,
+          now: opts.now,
+        })
+        return this.legacyEnvPromptVars()
+      }
       return { 'voice.summary': lines.join('\n') }
-    } catch {
+    } catch (error) {
+      // 兜底回退旧渲染；把原因记进日志，否则「口风卡不显示」这类问题无从排查。
+      this.host?.log?.warn?.('人味：口风提示词渲染失败，已回退旧渲染', {
+        err: error instanceof Error ? error.message : String(error),
+      })
       return this.legacyEnvPromptVars()
     }
   }

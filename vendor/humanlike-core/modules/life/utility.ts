@@ -34,6 +34,8 @@ export interface UtilityInput {
   unanswered?: number;
   /** 最近是否说过相似的话。 */
   repeated?: boolean;
+  /** 场子里是否正有他人在热聊/双人密聊（不打断别人对话）。 */
+  othersTalking?: boolean;
   /** 记忆类由头绕过「刚聊过」成本：想起来的事值得打断。 */
   bypassRecentChat?: boolean;
   /** 关系亲密度 0-1，默认 0.6。 */
@@ -156,6 +158,7 @@ export function computeUtility(input: UtilityInput): UtilityResult {
   const unanswered = Math.max(0, Math.min(3, Math.floor(input.unanswered ?? 0)));
   if (unanswered > 0) costParts.push({ label: '上次没回', amount: d.unansweredCost * unanswered });
   if (input.repeated) costParts.push({ label: '最近说过', amount: d.repeatCost });
+  if (input.othersTalking) costParts.push({ label: '他人在热聊', amount: 0.25 });
 
   // 回复率高 → 打扰更便宜；总被忽略 → 更贵。replyRate=0.5 时系数正好 1。
   const factor = Math.min(1.25, Math.max(0.75, 1 + (0.5 - replyRate) * 0.5));

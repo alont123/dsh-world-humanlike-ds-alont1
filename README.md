@@ -1,4 +1,14 @@
-# dsh-world-humanlike
+# 人味 DS 特攻（DSH 版）· `dsh-world-humanlike-ds-alont1`
+
+> **这是 `dsh-world-humanlike` 的 DeepSeek 特攻分支**（插件名仍是 `humanlike`，**不要与原版同时安装**）。
+> 内核同步自 `cortico-world-humanlike-ds-alont1@0.10.0`：修掉「自动学话统计活不过重启」的 bug、
+> `ds_rp` 一键预设、八股/腔调事后纠偏（不是…是… / 判词账本腔 / 格式泄漏 / 单条过长）、
+> rpBoost 的 DS 专项硬规则与正反对照、口风卡参考句开关。
+>
+> DSH 侧额外补齐：宿主桥接新增 `pushEvent` / `pushDeferred`（映射到唤醒队列）、
+> `store.latestCursor()` 与事件 `cursor`（否则自动学话一条都收不到）、`voice.learn` 深合并。
+
+
 
 DeepSeek Harness（**DSH**）全功能「人味」养娃扩展 —— 完整移植并适配 [`cortico-world-humanlike-alont1@0.9.2`](https://github.com/alont123/cortico-world-humanlike-alont1)，**无需安装 Cortico**，单包即可在 DSH 里养出有作息、有情绪、会惦记、会主动找你、有自主好奇心且去 AI 味的专属娃。
 

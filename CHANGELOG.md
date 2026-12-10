@@ -1,3 +1,19 @@
+
+## 0.10.0
+
+- **包名与定位**：以 `dsh-world-humanlike-ds-alont1` 独立发布，是 `dsh-world-humanlike` 的 DeepSeek 特攻分支；插件名仍是 `humanlike`，**不要与原版同时安装**。
+- **内核同步到人味 DS 特攻 0.10.0**：自动学话统计不再被重启清空、新增 `ds_rp` 预设、八股/腔调事后纠偏（含「不是…是…」硬禁令与检测、判词账本腔、格式泄漏、单条过长）、口风卡语气词绝对频次提示、`voice.showExamples` 参考句开关。
+- **主动性连续性（治「戳一下跳一下」）**：
+  - `rhythm` 闸门不再硬停：连续沉默 ≥2 次时，没有具体由头的主动一律拦下（`need-reason`）；3 次起只降频（封顶 ×4）；
+  - 带由头的主动（口袋 / 话头 / 余温）最小间隔减半，且没被接住不记沉默；
+  - `life.reach` 带上未结话头、没有就要求顺手开一个；`desireProvider` 把话头当由头；
+  - `mind.freetime` 结束前必须沉淀成 `humanlike_mind_want` 或待分享口袋；
+  - 口袋优先：`desireToSpeak` 加成 0.25 → 0.45。
+- **DSH 宿主桥接补齐**：
+  - 新增 `pushEvent` / `pushDeferred`（映射到唤醒队列），人味子模块的主动事件与每轮纠偏提示才能真正送达；
+  - `store` 补 `latestCursor()` 并给事件补 `cursor`（原先缺游标，`adaptEvent` 会把全部事件判为非法，自动学话一条都收不到）；
+  - `resolveBindingHumanlikeConfig` 对 `voice.learn` 做深合并（只配 `learn.enabled` 不再丢其它默认值）。
+
 # Changelog
 
 ## 0.1.1

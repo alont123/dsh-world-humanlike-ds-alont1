@@ -69,6 +69,10 @@ export interface GroupVibe {
   notes?: string;
   /** 群内熟人角色标签（最多 8 人，如 { "云朵": "架构大佬" }），仅对应群聊按需加载 */
   roles?: Record<string, string>;
+  /** 群内当下短期气氛/情绪备注（最多 20 字，45 分钟 TTL 自动过期） */
+  mood?: string;
+  /** mood 写入时间（ISO 字符串） */
+  moodAt?: string;
   updatedAt: string;
 }
 
@@ -402,21 +406,24 @@ export class AffinityWorld implements World {
 
   /** 情绪余波写进系统前缀的那一段；没有就返回空串。 */
   private emotionBlock(): string {
-    const rows: Array<{ id: string; kind: string; strength: number; minutes: number }> = [];
+    const rows: Array<{ label: string; upset: boolean; strength: number; minutes: number }> = [];
     for (const [rawId, rec] of Object.entries(this.data.people)) {
       const id = normalizeAccountId(rawId);
       if (!id) continue;
+      const label = rec.callAs ? `「${rec.callAs}」` : '一位熟人';
       for (const { e, now } of this.liveEmotions(rec)) {
-        rows.push({ id, kind: e.kind === 'upset' ? 'upset' : 'happy', strength: Math.round(now * 100), minutes: Math.max(0, Math.round((Date.now() - Date.parse(e.peakAt)) / 60_000)) });
+        rows.push({ label, upset: e.kind === 'upset', strength: now, minutes: Math.max(0, Math.round((Date.now() - Date.parse(e.peakAt)) / 60_000)) });
       }
     }
-    if (rows.length) {
-      rows.sort((a, b) => b.strength - a.strength);
-    }
     if (!rows.length) return '';
-    const lines = ['模拟情绪记录（是否及如何回应由 Persona 结合上下文决定）：'];
-    for (const row of rows.slice(0, this.opts.cfg.emotionInPrompt)) lines.push(`账号 ${row.id}：类型 ${row.kind}，当前强度 ${row.strength}%，记录距今 ${row.minutes} 分钟。`);
-    lines.push('原始原因请用 humanlike_affinity_get 按需核对；记录不证明相关事件真实发生。');
+    rows.sort((a, b) => b.strength - a.strength);
+    const lines = ['近期人际情绪余温（只当语气暗线，不照念）：'];
+    for (const row of rows.slice(0, this.opts.cfg.emotionInPrompt)) {
+      const deg = row.strength >= 0.7 ? '很' : row.strength >= 0.4 ? '挺' : '有点';
+      const feel = row.upset ? `${deg}不愉快，还没完全消气` : `${deg}开心，余温还在`;
+      const when = row.minutes < 30 ? '刚不久' : row.minutes < 180 ? '前一阵' : '早些时候';
+      lines.push(`- ${when}跟${row.label}${feel}。`);
+    }
     return lines.join('\n');
   }
 
@@ -951,6 +958,7 @@ export class AffinityWorld implements World {
           notes: { type: 'string', description: 'set 可选：常玩梗、活跃习惯或雷区（最多 60 字；传空串清除）。' },
           roleMember: { type: 'string', description: 'set 可选：群内熟人名字/称呼（最多 16 字），配合 roleLabel 记下他在群里的角色。' },
           roleLabel: { type: 'string', description: 'set 可选：该群友的角色标签（如：架构大佬、开黑搭子，最多 20 字；传空串删除）。' },
+          mood: { type: 'string', description: 'set 可选：群内当下短期气氛（如：刚吵完架有点僵、大家在起哄，最多 20 字，45 分钟自动过期；传空串清除）。' },
         },
         required: ['action'],
       },
@@ -991,6 +999,11 @@ export class AffinityWorld implements World {
             const v = args.notes.replace(/\s+/g, ' ').trim().slice(0, 60);
             if (v) cur.notes = v; else delete cur.notes;
           }
+          if (typeof args.mood === 'string') {
+            const v = args.mood.replace(/\s+/g, ' ').trim().slice(0, 20);
+            if (v) { cur.mood = v; cur.moodAt = nowIso(this.opts.timezone); }
+            else { delete cur.mood; delete cur.moodAt; }
+          }
           if (typeof args.roleMember === 'string') {
             const member = args.roleMember.replace(/\s+/g, ' ').trim().slice(0, 16);
             if (member) {
@@ -1008,7 +1021,7 @@ export class AffinityWorld implements World {
             }
           }
           cur.updatedAt = nowIso(this.opts.timezone);
-          if (!cur.name && !cur.vibe && !cur.notes && !cur.roles) {
+          if (!cur.name && !cur.vibe && !cur.notes && !cur.roles && !cur.mood) {
             delete groups[gid];
             this.save();
             return `已清空群 ${gid} 的氛围卡。`;
@@ -1066,6 +1079,29 @@ export class AffinityWorld implements World {
     if (p.score <= 5) return '刚才说话的人你平时不太待见，别勉强热络，回一两个字或直接略过都行。';
     if (p.score >= 55) return '刚才说话的是很熟的朋友，接梗或吐槽可以放开自然些。';
     return '';
+  }
+
+  /** 当前发言人的称呼与雷点精准 1 行提示（跳过 favoredId，因 favoredLine 已覆盖）。 */
+  speakerBrief(account: string): string {
+    const acc = normalizeAccountId(account);
+    if (!acc || acc === normalizeAccountId(this.opts.cfg.favoredId)) return '';
+    const p = this.data.people[acc];
+    if (!p) return '';
+    const parts: string[] = [];
+    if (p.callAs) parts.push(`称呼「${p.callAs}」`);
+    if (p.avoid) parts.push(`避开雷点：${p.avoid}`);
+    return parts.length ? `当前对象备注：${parts.join('；')}。` : '';
+  }
+
+  /** 返回群内 45 分钟 TTL 内的短期气氛备注（过期自动静默，零 token 占用）。 */
+  groupMoodHint(groupId: string, nowMs = Date.now()): string {
+    const gid = normalizeAccountId(groupId);
+    if (!gid) return '';
+    const g = this.data.groups?.[gid];
+    if (!g?.mood || !g.moodAt) return '';
+    const at = Date.parse(g.moodAt);
+    if (!Number.isFinite(at) || nowMs - at > 45 * 60_000) return '';
+    return `群内当下气氛：${g.mood}。`;
   }
 }
 

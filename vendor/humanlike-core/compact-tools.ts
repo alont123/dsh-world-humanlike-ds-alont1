@@ -104,7 +104,32 @@ export function buildCompactModuleToolDecls(rawTools: Array<Omit<ToolDef, 'handl
   return out
 }
 
-/** 将某模块的一组运行时工具包装为一个多合一 action 调度工具。 */
+/** 从 COMPACT_MODULE_SPECS 单一数据源生成「旧独立工具名 → 合并工具调用写法」映射表。 */
+const COMPACT_TOOL_REWRITE_MAP: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>()
+  for (const spec of Object.values(COMPACT_MODULE_SPECS)) {
+    if (!spec) continue
+    for (const [action, entry] of Object.entries(spec.actions)) {
+      if (!map.has(entry.tool)) {
+        map.set(entry.tool, `${spec.name}(action="${action}")`)
+      }
+    }
+  }
+  return map
+})()
+
+const COMPACT_TOOL_RE = new RegExp(
+  `\\b(${[...COMPACT_TOOL_REWRITE_MAP.keys()].sort((a, b) => b.length - a.length).join('|')})\\b`,
+  'g',
+)
+
+/** 在 compactTools 模式下，把提示词或工具回执里的旧独立工具名自动改写为合并工具调用写法。 */
+export function rewriteCompactToolRefs(text: string): string {
+  if (!text) return text
+  return text.replace(COMPACT_TOOL_RE, (m) => COMPACT_TOOL_REWRITE_MAP.get(m) ?? m)
+}
+
+/** 将某模块的一组运行时工具包装为一个多合一 action 调度工具，并自动改写回执里的旧工具名。 */
 export function compactModuleTools(modId: HumanlikeModuleName, rawTools: ToolDef[]): ToolDef[] {
   const spec = COMPACT_MODULE_SPECS[modId]
   if (!spec) return rawTools
@@ -119,7 +144,12 @@ export function compactModuleTools(modId: HumanlikeModuleName, rawTools: ToolDef
       const target = entry ? byName.get(entry.tool) : undefined
       if (!target) return `不支持的操作 action="${action}"，可用：${Object.keys(spec.actions).join('/')}`
       const forwarded = entry?.preset ? { ...args, ...entry.preset } : args
-      return target.handler(forwarded, context)
+      const res = await target.handler(forwarded, context)
+      if (typeof res === 'string') return rewriteCompactToolRefs(res)
+      if (res && typeof res === 'object' && typeof (res as { text?: unknown }).text === 'string') {
+        return { ...res, text: rewriteCompactToolRefs((res as { text: string }).text) }
+      }
+      return res
     },
   }]
 }

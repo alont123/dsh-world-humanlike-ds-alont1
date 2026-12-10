@@ -206,7 +206,21 @@ export function createDshWorldHost(opts: {
       onRefreshPrompt()
     },
     store: {
-      range: async (query?: { origin?: string; fromTs?: string; toTs?: string; limit?: number }) => {
+      // 人味学话同步按游标增量读；DSH 侧原本没有游标，这里用会话事件 seq 顶上。
+      latestCursor: () => {
+        const agent = currentAgent()
+        if (!agent) return 0
+        const raw = typeof agent.session.listEvents === 'function'
+          ? agent.session.listEvents()
+          : (agent.session.events ?? [])
+        let max = 0
+        for (const ev of raw) {
+          const n = Number((ev as { seq?: unknown }).seq)
+          if (Number.isSafeInteger(n) && n > max) max = n
+        }
+        return max
+      },
+      range: async (query?: { origin?: string; fromTs?: string; toTs?: string; limit?: number; fromCursor?: number; toCursor?: number }) => {
         const agent = currentAgent()
         if (!agent) return []
         const raw = typeof agent.session.listEvents === 'function'
@@ -241,8 +255,53 @@ export function createDshWorldHost(opts: {
             meta: { sessionId },
           })
         }
-        return query?.limit && query.limit > 0 ? out.slice(-query.limit) : out
+        // 补 cursor：没有它 adaptEvent 会把全部事件判为非法，学话一条都收不到。
+        const withCursor = out.map((item, i) => {
+          const n = Number(item.id)
+          return { ...item, cursor: Number.isSafeInteger(n) && n >= 0 ? n : i + 1 }
+        })
+        const from = Number(query?.fromCursor ?? 0)
+        const to = Number(query?.toCursor ?? Number.MAX_SAFE_INTEGER)
+        const ranged = withCursor.filter((e) => e.cursor >= from && e.cursor <= to)
+        return query?.limit && query.limit > 0 ? ranged.slice(-query.limit) : ranged
       },
+    },
+    // Cortico WorldHost 的 pushEvent / pushDeferred：映射到 DSH 的唤醒队列。
+    pushEvent: (event: Record<string, unknown>, options?: { trigger?: 'flush' | 'piggyback' | 'debounce' }) => {
+      const delivery = options?.trigger ?? 'flush'
+      const emitted: EmittedWorldEvent = {
+        source: typeof event.source === 'string' ? event.source : 'humanlike',
+        type: typeof event.type === 'string' ? event.type : 'humanlike.event',
+        text: typeof event.text === 'string' ? event.text : '',
+        ts: typeof event.ts === 'string' ? event.ts : new Date().toISOString(),
+        origin: event.origin === 'external' ? 'external' : 'internal',
+        delivery,
+        ...(typeof event.senderKey === 'string' ? { senderKey: event.senderKey } : {}),
+        ...(event.meta && typeof event.meta === 'object' ? { meta: event.meta as Record<string, unknown> } : {}),
+      }
+      void wakeQueue.push(emitted, delivery).catch((err) => {
+        logger.warn(`投递事件 ${emitted.type} 失败：${String(err)}`)
+      })
+      onRefreshPrompt()
+      return Promise.resolve(event)
+    },
+    pushDeferred: (event: Record<string, unknown>, options?: { trigger?: 'flush' | 'piggyback' | 'debounce' }) => {
+      const delivery = options?.trigger ?? 'debounce'
+      const emitted: EmittedWorldEvent = {
+        source: typeof event.source === 'string' ? event.source : 'humanlike',
+        type: typeof event.type === 'string' ? event.type : 'humanlike.event',
+        text: typeof event.text === 'string' ? event.text : '',
+        ts: typeof event.ts === 'string' ? event.ts : new Date().toISOString(),
+        origin: event.origin === 'external' ? 'external' : 'internal',
+        delivery,
+        ...(typeof event.senderKey === 'string' ? { senderKey: event.senderKey } : {}),
+        ...(event.meta && typeof event.meta === 'object' ? { meta: event.meta as Record<string, unknown> } : {}),
+      }
+      void wakeQueue.push(emitted, delivery).catch((err) => {
+        logger.warn(`延后投递事件 ${emitted.type} 失败：${String(err)}`)
+      })
+      onRefreshPrompt()
+      return Promise.resolve(event)
     },
   }
 }

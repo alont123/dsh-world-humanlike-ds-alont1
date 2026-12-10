@@ -372,10 +372,15 @@ export function renderLearnLine(
   const noEndPct = pct(w.noEnd, w.count)
   const shortPct = pct(w.short, w.count)
   const rapidPct = pct(w.rapid, w.count)
+  // 句尾语气词单独算：弱 RP 模型最容易把话说得又干又平，这一项要单独点出来。
+  const tailWords = Object.entries(w.tails).filter(([, n]) => n >= 1).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([word]) => word)
+  const tailPct = pct(Object.values(w.tails).reduce((sum, n) => sum + n, 0), w.count)
   const cues: string[] = []
   if (shortPct >= 50 || (avgLen > 0 && avgLen <= 20)) cues.push('说话短脆直接')
   if (noEndPct >= 40) cues.push('句尾少敲句号')
   if (rapidPct >= 25) cues.push('想到什么分两三句短发，少用冒号分号')
+  // 实测：给弱 RP 模型报「约 16%」这种低占比会让它更干，改成绝对频次要求。
+  if (tailPct >= 12) cues.push(`三句里至少有一句句尾带语气词（${tailWords.length ? tailWords.join('/') : '呀/啦/哈'}），别把话说得太干`)
   const cueLine = cues.length ? `（节奏参考：${cues.join('、')}）` : ''
   return `[${scene === 'default' ? '' : `${scene} `}口风卡 · 近 ${opts.keepDays} 天加权 ${count} 条真人消息（越近越算数）] `
     + `均长约 ${avgLen} 字，${shortPct}% 是短句；`

@@ -28,6 +28,8 @@ export interface LifeConfigSection {
   // 真人不会只在被叫的时候才存在；会突然想起某个人，主动说句话。
   /** 开不开主动搭话 */
   reachOut: boolean;
+  /** 是否让开口效用模型（utility）真正拦截低效用主动搭话（默认 false，留给 A/B 对照） */
+  utilityGate?: boolean;
   /** 两次主动之间至少隔多久（分钟） */
   reachMinGapMinutes: number;
   /** 每个 reachMinGapMinutes 间隔最多判定一次的概率（0~1）。 */
@@ -64,6 +66,7 @@ export const LIFE_DEFAULTS: LifeConfigSection = {
   eventsInPrompt: 3,
   tickMs: 60_000,
   reachOut: false,
+  utilityGate: false,
   reachMinGapMinutes: 180,
   reachChance: 0.25,
   reachMinScore: 40,
@@ -122,6 +125,11 @@ export const LIFE_CONFIG_GROUP: ConfigGroup = {
         'x-hot': true,
         description: '开了之后她会偶尔"突然想起某个人"并主动发消息。'
           + '真人不会只在被叫的时候才存在——但太频繁会烦人，先用默认值观察几天。',
+      },
+      'worlds.life.utilityGate': {
+        type: 'boolean', title: '启用效用模型拦截低价值主动搭话',
+        'x-hot': true,
+        description: '默认关闭（只做诊断记录）；开启后当效用分低于阈值或他人在热聊时自动跳过本次主动搭话。',
       },
       'worlds.life.reachMinGapMinutes': {
         type: 'integer', title: '两次主动至少隔', minimum: 10, maximum: 2880,

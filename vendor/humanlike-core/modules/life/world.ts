@@ -107,7 +107,7 @@ export class LifeWorld implements World {
   /** 好感度账本，用来挑"想找谁" */
   private readonly affinityFile: string;
 
-  constructor(private readonly opts: { cfg: LifeConfigSection; dataDir: string; timezone: string; affinityCfg?: AffinityConfigSection; rhythm?: RhythmScheduler; crossWorld?: CrossWorldAggregator; moodOverride?: () => string | null; onReachOut?: (info: { target: string; isFavored: boolean }) => void; desireProvider?: () => { boost: number; cue: string } }) {
+  constructor(private readonly opts: { cfg: LifeConfigSection; dataDir: string; timezone: string; affinityCfg?: AffinityConfigSection; rhythm?: RhythmScheduler; crossWorld?: CrossWorldAggregator; moodOverride?: () => string | null; onReachOut?: (info: { target: string; isFavored: boolean }) => void; desireProvider?: () => { boost: number; cue: string }; isOthersTalking?: () => boolean }) {
     this.file = join(opts.dataDir, 'life.json');
     this.affinityFile = join(opts.dataDir, 'affinity.json');
     this.writer = createDebouncedJsonWriter(this.file, 500, 1)
@@ -712,10 +712,21 @@ export class LifeWorld implements World {
       ? `距记录中的上次交流 ${Math.round(target.silentHours * 60)} 分钟`
       : '未记录上次交流时间';
     const desire = this.opts.desireProvider?.() ?? { boost: 0, cue: '' };
+    if (this.opts.cfg.utilityGate === true) {
+      const util = computeUtility({
+        source: desire.cue ? 'memory' : 'contact',
+        salience: desire.cue ? 0.85 : 0.6,
+        closeness: Math.min(1, Math.max(0, target.score / 100)),
+        minutesSinceUser: Number.isFinite(target.silentHours) ? target.silentHours * 60 : null,
+        othersTalking: this.opts.isOthersTalking?.() === true,
+        unanswered: this.rhythm?.status().silences ?? 0,
+      });
+      if (!util.ok) return;
+    }
     const text = `主动搭话检查选中 ${target.qq}：${this.relationship(target)}；${gap}。`
       + (desire.cue ? `\n当前表达动机：${desire.cue}（顺口可以聊这个，不想提就随你）。` : '')
-      + `可以自行决定是否${this.reachSendHint(target.qq)}。无需先调用 humanlike_affinity_get。`;
-    const reservation = this.rhythm?.reserve({ naturalShare: this.rhythm.naturalShareAllowed() })
+      + `可以自行决定是否${this.reachSendHint(target.qq)}。`;
+    const reservation = this.rhythm?.reserve({ naturalShare: this.rhythm.naturalShareAllowed(), channel: target.qq, hasReason: Boolean(desire.cue) })
     if (reservation && !reservation.allowed) return
 
     const prevLastReachAt = this.lastReachAt;

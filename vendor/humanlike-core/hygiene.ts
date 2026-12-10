@@ -39,6 +39,43 @@ export function detectAiCliche(latest: string, opts: { rpOn: boolean; workMode: 
   if (!opts.workMode && /(?:我理解你的感受|非常抱歉|谢谢你的夸奖|有什么(?:我可以|需要我)帮|不管怎样[，,]|总而言之|总的来说)/.test(latest)) {
     return '## 腔调纠偏（动态检测）\n上一句带出了生硬的「AI 客服/总结腔」，下一句直接说真实想法，说完就停。'
   }
+  // 格式泄漏：把入站事件的原文格式（时间戳+账号、群/私聊标记、投递提示语）带进正文。
+  if (/(?:\[\d{1,2}:\d{2}\]\s*\d{5,}|【(?:群|私聊)\s*\d+|（要回的话)/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句把消息原文的格式（时间戳、群号、投递提示语）带进正文了，下一句只说人话，不要引用任何格式标记。'
+  }
+  // DeepSeek 头号八股：「不是 X，是 Y」/「不是 X，而是 Y」。(?<!是) 排除「是不是…还是…」这类正常问句。
+  if (/(?<!是)不是[^。！？\n]{1,24}(?:而是|[，,]\s*是)[^。！？\n]/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句用了「不是……是……」这种对照句式，这是 DeepSeek 最重的八股。下一句直接把结论说出来，别先否定再肯定。'
+  }
+  // —— DeepSeek 系高频八股（社区反馈：500+ 条 RP/陪伴用户吐槽 + 角色卡黑名单）——
+  // 走「事后检测 + 下一轮纠偏」，不写进前置禁词表——反馈里明确指出禁词表会被当提词器，越禁越多。
+  if (/(?:这就够了|那就够了|这就足够|那就足够|语气平淡|像在说今天的天气|稳稳(?:地)?兜住|把你(?:稳稳)?接住)/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句用了「这就够了 / 稳稳接住 / 语气平淡」这类被写烂的收尾模板，下一句直接说具体的事，或者干脆不说，别用现成句子收尾。'
+  }
+  if (/(?:眨了眨眼|喉结滚动|嘴角弯了|嘴角勾起|眼眶一热|指尖发白|呼吸一滞|肩膀塌下|睫毛颤了)/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句带了小说动作描写（眨眼/喉结/嘴角这类），聊天不是写小说，下一句直接把反应说出口。'
+  }
+  if (/(?:[^。！？\n]{1,8}[。]){3,}/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句堆了「我知道。你喜欢。我也喜欢。」这种小短句排比，下一句合成一句正常口语。'
+  }
+  if (/(?:^|\n)\s*(?:[-*+]\s|#{1,3}\s|>\s)|\*\*[^*\n]{2,20}\*\*/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句用了 Markdown 的列表/标题/加粗，聊天里直接用口语说，别排版。'
+  }
+  if (/(?:作为(?:一个)?(?:AI|人工智能|语言模型|助手)|我无法|这是个好问题|有什么可以帮您|随时找我|希望(?:这个回答)?对你有帮助)/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句滑回「AI 助手腔」（作为AI / 我无法 / 这是个好问题 / 有什么可以帮您），下一句用群友的口气直接接。'
+  }
+  if (/(?:保证|绝对|一绝|真管用|强烈推荐|包你满意|强烈安利|信我一次)/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句带了推销/保证腔，下一句把话说实一点，别用「保证/绝对/一绝」这种词。'
+  }
+  if (/(?:你要知道|你得明白|听我的|我建议你|你应该|不是我说你|做人要|你这样不行)/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句带出了居高临下的说教口吻，下一句改成陪着、吐槽或直接给反应，别教育人。'
+  }
+  if (/(?:你说得对|你说啥都对|都听你的|都是我的错|是我不对|你永远是对的)/.test(latest)) {
+    return '## 腔调纠偏（动态检测）\n上一句过度顺着对方认错讨好，下一句可以有自己的看法，不同意就直说。'
+  }
+  if (opts.rpOn && !opts.workMode && latest.length > 80) {
+    return '## 节奏纠偏（动态检测）\n上一条写得太长了（聊天不是写作文），下一条只说最想说的那一句，压到 40 字以内；剩下的等对方接了再补，别一口气写完。'
+  }
   const dashCount = (latest.match(/——/g) ?? []).length
   if (dashCount >= 2 || (opts.rpOn && /(?:[（(][^）)]{2,18}[）)]|\*[^*]{2,18}\*)$/.test(latest))) {
     return '## 腔调纠偏（动态检测）\n上一句用了破折号或括号动作，下一句直接用普通口语表达，不用破折号和括号。'
@@ -70,6 +107,17 @@ export function classifyAiCliche(latest: string, opts: { rpOn: boolean; workMode
   if (!opts.workMode && /\b(?:overnight|actually|basically|anyway|literally)\b/i.test(latest)) return '夹杂英文副词'
   if (!opts.workMode && /(?:^|\n)\s*(?:1\.|①|第一[，,、]|首先[，,、])/.test(latest)) return '序号清单腔'
   if (!opts.workMode && /(?:我理解你的感受|非常抱歉|谢谢你的夸奖|有什么(?:我可以|需要我)帮|不管怎样[，,]|总而言之|总的来说)/.test(latest)) return '客服/总结腔'
+  if (/(?:\[\d{1,2}:\d{2}\]\s*\d{5,}|【(?:群|私聊)\s*\d+|（要回的话)/.test(latest)) return '格式泄漏'
+  if (/(?<!是)不是[^。！？\n]{1,24}(?:而是|[，,]\s*是)[^。！？\n]/.test(latest)) return '不是…是句式'
+  if (/(?:这就够了|那就够了|这就足够|那就足够|语气平淡|像在说今天的天气|稳稳(?:地)?兜住|把你(?:稳稳)?接住)/.test(latest)) return 'DS八股收尾'
+  if (/(?:眨了眨眼|喉结滚动|嘴角弯了|嘴角勾起|眼眶一热|指尖发白|呼吸一滞|肩膀塌下|睫毛颤了)/.test(latest)) return '小说动作描写'
+  if (/(?:[^。！？\n]{1,8}[。]){3,}/.test(latest)) return '小短句排比'
+  if (/(?:^|\n)\s*(?:[-*+]\s|#{1,3}\s|>\s)|\*\*[^*\n]{2,20}\*\*/.test(latest)) return 'Markdown排版'
+  if (/(?:作为(?:一个)?(?:AI|人工智能|语言模型|助手)|我无法|这是个好问题|有什么可以帮您|随时找我|希望(?:这个回答)?对你有帮助)/.test(latest)) return 'AI助手腔'
+  if (/(?:保证|绝对|一绝|真管用|强烈推荐|包你满意|强烈安利|信我一次)/.test(latest)) return '推销保证腔'
+  if (/(?:你要知道|你得明白|听我的|我建议你|你应该|不是我说你|做人要|你这样不行)/.test(latest)) return '说教登味'
+  if (/(?:你说得对|你说啥都对|都听你的|都是我的错|是我不对|你永远是对的)/.test(latest)) return '谄媚认错'
+  if (opts.rpOn && !opts.workMode && latest.length > 80) return '单条过长'
   if ((latest.match(/——/g) ?? []).length >= 2 || (opts.rpOn && /(?:[（(][^）)]{2,18}[）)]|\*[^*]{2,18}\*)$/.test(latest))) return '破折号/括号动作'
   if (opts.rpOn && /\n/.test(latest)) return '多行分段'
   if (opts.rpOn && !opts.workMode && /。$/.test(latest) && latest.length <= 60) return '句尾书面句号'
@@ -81,6 +129,8 @@ export function hasStackedLongProseSignals(text: string): boolean {
   if (!text || text.length < 120) return false
   let signals = 0
   if (/——/.test(text)) signals += 1
+  // 破折号成对出现是 DeepSeek 长文的常见习惯，单个只算弱信号。
+  if ((text.match(/——/g) ?? []).length >= 2) signals += 1
   if (/(?:不是.{1,14}而是|不仅.{1,14}更|并非.{1,14}而是)/.test(text)) signals += 1
   if ((text.match(/(?:^|\n)\s*[-•*]\s+/g) ?? []).length >= 3) signals += 1
   if (/(?:归根结底|说到底|意义在于|温柔|生活本身)/.test(text)) signals += 1
@@ -93,6 +143,7 @@ export class OutputHygiene {
   private readonly _recentHits: ClicheHitRecord[] = []
   private roundTextBuf = ''
   private plainTextStreak = 0
+  private dryStreak = 0
   private _aiClicheHits = 0
   private lastRoundUsedReadTool = false
   private lastRoundLongProseWarn = false
@@ -127,6 +178,9 @@ export class OutputHygiene {
     }
     if (this.lastRoundLongProseWarn) {
       return '## 长文轻自检（humanizer）\n上一条长段叠了好几种书面套路（如破折号+对称句+升华），接下来写长文、日记或说说时尽量直陈细节、说完就停。'
+    }
+    if (this.dryStreak >= 3) {
+      return '## 语气微调（动态检测）\n已经连着三句说得又干又平了，下一句句尾带上语气词（呀/啦/哈/呗/呢），或者直接用上称呼，别像在念稿。'
     }
     if (this.deps.hasCopiedSample(latest)) {
       return '## 腔调纠偏（动态检测）\n上一句和参考例句太接近了，按那种自然节奏用自己的话重新接，别直接套原句。'
@@ -230,6 +284,12 @@ export class OutputHygiene {
           this.deps.recordOutboundRound(true)
           const stored = raw.includes('\n') ? raw.slice(0, 80) : cleaned.slice(0, 80)
           const opts = { rpOn: this.deps.isRpBoostOn(), workMode: this.deps.sceneMode() === 'work' }
+          // 「说得太干」计数：短句、没语气词、没称呼、没波浪号。连续两句才提醒，避免每轮刷提示。
+          const dry = opts.rpOn && !opts.workMode && stored.length >= 4 && stored.length <= 30
+            && !/[呀啦嘛哈哦呢吧呗哒喽噢欸][？?！!~～…]*$/.test(stored)
+            && !/(?:宝宝|笨蛋|宝子|主人|崽)/.test(stored)
+            && !/[~～]/.test(stored)
+          this.dryStreak = dry ? this.dryStreak + 1 : 0
           const hitKind = classifyAiCliche(stored, opts)
           if (hitKind) {
             this._aiClicheHits += 1

@@ -241,10 +241,13 @@ export class MindWorld implements World {
       if (!this.host) return
       // 上游的 WorldHost 没有 isPaused（那是本地框架新增的）：有就用，没有就当没暂停。
       if ((this.host as unknown as { isPaused?: () => boolean }).isPaused?.() === true) return
-      if (this.inQuietHours()) return
-      if (this.cfg.dailyPushes > 0 && this.data.pushesToday >= this.cfg.dailyPushes) return
-      // 所有推送共用一道全局间隔：惦记提醒、自己的时间、今日回顾不会挤在一起砸下来
-      if (this.cfg.pushGapSec > 0 && now - this.data.lastPushAt < this.cfg.pushGapSec * 1000) return
+      // 当统一节律闸门 rhythm 存在时，静默时段 / 每日额度 / 最小间隔全部交给 rhythm.reserve() 裁决，消除双份记账。
+      if (!this.rhythm) {
+        if (this.inQuietHours()) return
+        if (this.cfg.dailyPushes > 0 && this.data.pushesToday >= this.cfg.dailyPushes) return
+        // 所有推送共用一道全局间隔：惦记提醒、自己的时间、今日回顾不会挤在一起砸下来
+        if (this.cfg.pushGapSec > 0 && now - this.data.lastPushAt < this.cfg.pushGapSec * 1000) return
+      }
       // 刚起来的 30 秒内不提醒：那是重启，不是"想起来了"
       if (now - this.startedAt < 30_000) return
 
@@ -407,6 +410,8 @@ export class MindWorld implements World {
     if (cue) lines.push(`灵感参考（仅作备选，随你心情）：${cue}`)
     const hint = this.freeTimeHint?.().trim()
     if (hint) lines.push(`自主小念头：${hint}`)
+    // 没有沉淀就没有下一次的由头：强制把想到/查到的东西落成念头或口袋。
+    lines.push('结束本轮前必须留下痕迹：把刚才想到或查到的东西写成一条 humanlike_mind_want（明天想继续追的念头），或者用 humanlike_agency 存进待分享口袋；两样都没有，这次自由时间就白过了。')
     return lines.join('\n')
   }
 

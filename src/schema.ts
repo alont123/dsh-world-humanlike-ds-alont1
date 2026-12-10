@@ -75,7 +75,11 @@ export function resolveBindingHumanlikeConfig(binding: HumanlikeBinding): Humanl
     learn: { ...HUMANLIKE_DEFAULTS.learn, ...(user.learn ?? {}) },
     clock: { ...HUMANLIKE_DEFAULTS.clock, ...(user.clock ?? {}) },
     real: { ...HUMANLIKE_DEFAULTS.real, ...(user.real ?? {}) },
-    voice: { ...HUMANLIKE_DEFAULTS.voice, ...(user.voice ?? {}) },
+    voice: {
+      ...HUMANLIKE_DEFAULTS.voice,
+      ...(user.voice ?? {}),
+      learn: { ...HUMANLIKE_DEFAULTS.voice.learn, ...(user.voice?.learn ?? {}) },
+    },
     feeling: { ...HUMANLIKE_DEFAULTS.feeling, ...(user.feeling ?? {}) },
   }
 }

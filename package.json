@@ -1,7 +1,7 @@
 {
-  "name": "dsh-world-humanlike",
-  "version": "0.1.1",
-  "description": "DeepSeek Harness（DSH）养娃全功能人味扩展：完整适配 cortico-world-humanlike-alont1（全部 10 大子模块 + 自主念头 + 统一节律闸门 + AI 腔哨兵 + 内置 humanizer 技能）",
+  "name": "dsh-world-humanlike-ds-alont1",
+  "version": "0.10.0",
+  "description": "人味 DS 特攻（DSH 版）：DeepSeek Harness 上的 DeepSeek 专精人味插件——口风卡自动学话 + 八股/腔调事后纠偏 + DS 专项表达强化 + ds_rp 预设。基于 dsh-world-humanlike 分支，不要与原版同时安装。",
   "type": "module",
   "main": "./dist/index.js",
   "exports": "./dist/index.js",
@@ -40,12 +40,24 @@
     "@deepseek-ai/dsh-tools": ">=0.0.1-rc.1"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/cordis": { "optional": true },
-    "@deepseek-ai/dsh-agent": { "optional": true },
-    "@deepseek-ai/dsh-llm": { "optional": true },
-    "@deepseek-ai/dsh-session": { "optional": true },
-    "@deepseek-ai/dsh-system-prompt": { "optional": true },
-    "@deepseek-ai/dsh-tools": { "optional": true }
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-system-prompt": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.19.0"

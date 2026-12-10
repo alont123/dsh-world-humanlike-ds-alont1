@@ -19,7 +19,7 @@ export const MODULE_NAMES = ['affinity', 'learn', 'life', 'clock', 'together', '
 export type HumanlikeModuleName = (typeof MODULE_NAMES)[number]
 
 /** 开箱场景预设：custom=按下方独立开关；companion=私聊养崽/对象；group=水群乐子人；strong_model=强模型精简版。 */
-export type HumanlikePreset = 'custom' | 'companion' | 'group' | 'strong_model'
+export type HumanlikePreset = 'custom' | 'companion' | 'group' | 'strong_model' | 'ds_rp'
 
 export interface HumanlikeModulesConfig {
   affinity: boolean
@@ -110,6 +110,10 @@ export function resolveEnabledModules(cfg: Partial<HumanlikeConfigSection> | und
   if (cfg?.preset === 'group') {
     return { affinity: true, learn: true, life: true, clock: false, together: false, mind: false, real: false, pulse: true, voice: false, feeling: false }
   }
+  if (cfg?.preset === 'ds_rp') {
+    // 弱 RP 模型（DeepSeek 系）全开：交情/学梗/作息/共同经历/惦记/心境 + 口风参照 + 内在情绪。
+    return { affinity: true, learn: true, life: true, clock: false, together: true, mind: true, real: false, pulse: true, voice: true, feeling: true }
+  }
   const raw = cfg?.modules
   return {
     affinity: typeof raw?.affinity === 'boolean' ? raw.affinity : HUMANLIKE_MODULES_DEFAULTS.affinity,
@@ -128,7 +132,7 @@ export function resolveEnabledModules(cfg: Partial<HumanlikeConfigSection> | und
 /** 根据 preset 解析是否启用 rpBoost（strong_model 预设默认关闭，避免与强模型详细人设重复）。 */
 export function resolveRpBoost(cfg: Partial<HumanlikeConfigSection> | undefined): boolean {
   if (cfg?.preset === 'strong_model') return false
-  if (cfg?.preset === 'companion' || cfg?.preset === 'group') return true
+  if (cfg?.preset === 'companion' || cfg?.preset === 'group' || cfg?.preset === 'ds_rp') return true
   return cfg?.rpBoost !== false
 }
 
@@ -161,10 +165,10 @@ const HUMANLIKE_ROOT_GROUP: ConfigGroup = {
     properties: {
       'worlds.humanlike.preset': {
         type: 'string',
-        enum: ['custom', 'companion', 'group', 'strong_model'],
+        enum: ['custom', 'companion', 'group', 'strong_model', 'ds_rp'],
         title: '开箱场景预设',
         'x-hot': false,
-        description: '新手一键选择：custom=按下方独立开关；companion=私聊养崽/对象（开启情绪陪伴与 rpBoost）；group=水群乐子人（开交情/学梗/作息/心境）；strong_model=强模型精简版（Gemini/Claude 等，自动关 rpBoost）。修改后需重启人味 World。',
+        description: '新手一键选择：custom=按下方独立开关；companion=私聊养崽/对象（开启情绪陪伴与 rpBoost）；group=水群乐子人（开交情/学梗/作息/心境）；strong_model=强模型精简版（Gemini/Claude 等，自动关 rpBoost）；ds_rp=弱 RP 模型（DeepSeek 系）全开版：交情/学梗/作息/共同经历/惦记/心境 + 口风参照 + 内在情绪，并默认打开自动学话（voice.learn.enabled，可显式关掉）。修改后需重启人味 World。',
       },
       'worlds.humanlike.rpBoost': {
         type: 'boolean',

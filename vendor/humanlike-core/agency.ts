@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { normalizeChannelKey } from './room.ts'
 import { createDebouncedJsonWriter, readJsonSafe, type DebouncedJsonWriter } from './store-util.ts'
 
 export const TOPIC_REPEAT_MS = 6 * 3600_000
@@ -42,6 +43,7 @@ interface AgencyData {
   overnightEcho?: { day: string; note: string; consumed?: boolean }
   preferences?: string[]
   footprints?: Array<{ kind: string; summary: string; at: number }>
+  groupColdStreaks?: Record<string, number>
 }
 
 /** 归一化话题键：去空白与标点取前 16 字，用于 6 小时同话题防复读。 */
@@ -94,6 +96,11 @@ export class AgencyEngine {
       footprints: Array.isArray(raw.footprints)
         ? raw.footprints.filter((x) => Boolean(x && typeof x.summary === 'string' && Number.isFinite(x.at))).slice(-4)
         : [],
+      groupColdStreaks: raw.groupColdStreaks && typeof raw.groupColdStreaks === 'object' ? { ...raw.groupColdStreaks } : {},
+    }
+    this.groupColdStreaks.clear()
+    for (const [k, v] of Object.entries(this.data.groupColdStreaks ?? {})) {
+      if (Number.isFinite(v) && v > 0) this.groupColdStreaks.set(normalizeChannelKey(k), Math.floor(v))
     }
   }
 
@@ -258,16 +265,20 @@ export class AgencyEngine {
     const clean = text.trim()
     const recentShare = this.data.lastSharedTopic
     if (recentShare && at - recentShare.at <= 30 * 60_000 && clean) {
-      const cold = /^(?:哦+|嗯+|行吧?|好吧?|忙|知道了|ok)$/i.test(clean)
-      const warm = clean.length >= 12 || /[？?！!]/.test(clean)
+      const cold = /^(?:哦+|嗯+|行吧?|好吧?|忙|知道了|ok|\.|。|…+)$/i.test(clean)
+      const warm = clean.length >= 12 || /[？?！!]/.test(clean) || /(?:哈哈|233|666|牛逼?|绝了|笑死|草|确实|真的假的|卧槽|离谱)/i.test(clean)
       if (cold) this.recordTopicFeedback(recentShare.topic, false)
       else if (warm) this.recordTopicFeedback(recentShare.topic, true)
       this.data.lastSharedTopic = undefined
     }
     const key = String(channel || 'default')
+    const normKey = normalizeChannelKey(key)
     this.lastInboundChannel = key
     this.lastInboundText = clean.slice(0, 200)
-    if (isGroupChannel(key)) this.groupColdStreaks.set(key, 0)
+    if (isGroupChannel(key)) {
+      this.groupColdStreaks.set(normKey, 0)
+      if (this.data.groupColdStreaks) delete this.data.groupColdStreaks[normKey]
+    }
     const cur = this.data.closure[key] ?? { lastAt: 0, turns: 0, closedAt: 0 }
     if (cur.lastAt > 0 && at - cur.lastAt >= CLOSURE_IDLE_MS) {
       cur.closedAt = cur.lastAt + CLOSURE_IDLE_MS
@@ -294,17 +305,23 @@ export class AgencyEngine {
     return Object.values(this.data.closure).some((c) => c.closedAt > 0 && now - c.closedAt <= 30 * 60_000)
   }
 
-  /** 记录一轮发出状态：若在群聊连续发出而无人接话，递增该群冷场计数。 */
-  recordOutboundRound(hasText: boolean): void {
-    if (!hasText || !isGroupChannel(this.lastInboundChannel)) return
-    const cur = this.groupColdStreaks.get(this.lastInboundChannel) ?? 0
-    this.groupColdStreaks.set(this.lastInboundChannel, cur + 1)
+  /** 记录一轮发出状态：若在群聊连续发出而无人接话，递增该群冷场计数并持久化。 */
+  recordOutboundRound(hasText: boolean, channel?: string): void {
+    const target = channel || this.lastInboundChannel
+    if (!hasText || !isGroupChannel(target)) return
+    const normKey = normalizeChannelKey(target)
+    const next = (this.groupColdStreaks.get(normKey) ?? 0) + 1
+    this.groupColdStreaks.set(normKey, next)
+    this.data.groupColdStreaks ??= {}
+    this.data.groupColdStreaks[normKey] = next
+    this.save()
   }
 
   /** 当前活跃群聊是否连续多轮发出后无人接话。 */
-  isGroupCold(threshold = 2): boolean {
-    if (!isGroupChannel(this.lastInboundChannel)) return false
-    return (this.groupColdStreaks.get(this.lastInboundChannel) ?? 0) >= threshold
+  isGroupCold(threshold = 2, channel?: string): boolean {
+    const target = channel || this.lastInboundChannel
+    if (!isGroupChannel(target)) return false
+    return (this.groupColdStreaks.get(normalizeChannelKey(target)) ?? 0) >= threshold
   }
 
   /** 返回最近一次入站会话通道标识。 */
@@ -317,7 +334,11 @@ export class AgencyEngine {
     if (isGroupChannel(this.lastInboundChannel)) {
       return 'group'
     }
-    if (/(?:PR\s*#?\d+|源码|typecheck|报错|堆栈|issue|重构|架构|diff|commit|npm\s+run|单元测试|CI\b)/i.test(this.lastInboundText)) {
+    const t = this.lastInboundText
+    if (/(?:PR\s*#?\d+|typecheck|npm\s+run|单元测试|CI\b|堆栈|diff|commit)/i.test(t)) {
+      return 'work'
+    }
+    if (t.length >= 10 && /(?:源码|报错|issue|重构|架构)/i.test(t)) {
       return 'work'
     }
     return 'private'
@@ -482,7 +503,7 @@ export class AgencyEngine {
     const share = this.pickShareable(now)
     if (share) {
       return {
-        boost: 0.25,
+        boost: 0.45,
         cue: `手头攒着个想分享的小发现「${share.topic}」：${share.content}`,
       }
     }

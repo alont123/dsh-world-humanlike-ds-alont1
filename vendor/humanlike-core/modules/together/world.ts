@@ -165,6 +165,11 @@ export class TogetherWorld implements World {
    *
    * `followAfter` 到了的排在前面 —— 该接上的比还可以再等等的更值得先说。
    */
+  /** 供总装层在主动搭话时取未结话头（只读）。 */
+  openThreads(): Thread[] {
+    return this.liveThreads()
+  }
+
   private liveThreads(): Thread[] {
     const expireMs = this.opts.cfg.threadExpireDays * 86_400_000
     const now = Date.now()

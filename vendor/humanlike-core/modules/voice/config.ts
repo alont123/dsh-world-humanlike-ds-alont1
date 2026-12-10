@@ -32,11 +32,14 @@ export interface VoiceLearnConfigSection {
 export interface VoiceConfigSection {
   /** 进前缀的场合，竖线分隔。 */
   promptScenes: string
+  /** 是否把口风卡里人审过的参考句（最多 3 句）接在统计后面进前缀；默认关。 */
+  showExamples: boolean
   learn: VoiceLearnConfigSection
 }
 
 export const VOICE_DEFAULTS: VoiceConfigSection = {
   promptScenes: 'default',
+  showExamples: false,
   learn: {
     enabled: false,
     sources: '',
@@ -66,6 +69,12 @@ export const VOICE_CONFIG_GROUP: ConfigGroup = {
         title: '进前缀的场合（竖线分隔）',
         'x-hot': false,
         description: `例如 default|group；只渲染这里列出的场合。重启 World 生效。`,
+      },
+      'worlds.voice.showExamples': {
+        type: 'boolean',
+        title: '口风卡参考句进前缀',
+        'x-hot': false,
+        description: '默认关闭。开启后把该场合口风卡里人审过的参考句（最多 3 句：最短 / 中位 / 最长）接在口风统计后面，给弱 RP 模型做语气 few-shot。参考句只来自 humanlike_voice(action="feed"/"learn") 的人工收录，不会自动采集进前缀。重启 World 生效。',
       },
       'worlds.voice.learn.enabled': {
         type: 'boolean',
